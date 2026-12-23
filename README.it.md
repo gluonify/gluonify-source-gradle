@@ -49,7 +49,7 @@ Apra <http://localhost:8080>: l'interfaccia (aggiungere, elencare, eliminare not
 | `/api/notes` | l'API REST (JSON) |
 | `GET /api/notes/{id}` | una nota (ruolo `source:read`); 404 se sconosciuta |
 | `DELETE /api/notes/{id}` | elimina una nota (ruolo `source:write`); 204, o 404 se sconosciuta |
-| `GET /api/platform/ping/{app}` | interroga `/q/health/ready` di un'altra applicazione dichiarata in `uses` (ruolo `source:read`); risponde il nome dell'applicazione e il suo stato HTTP, 400 se il nome non è valido, 404 se l'applicazione non è dichiarata, 502 se non raggiungibile |
+| `GET /api/platform/ping/{app}` | interroga `/q/health/ready` di un'altra applicazione dichiarata in `uses` (ruolo `source:read`); risponde il nome dell'applicazione e il suo stato HTTP, 400 se il nome non è valido, 404 se l'applicazione non è dichiarata, 502 se non raggiungibile o se la risposta completa non arriva entro 5 secondi (il messaggio nomina solo il tipo di errore) |
 | `/api/documents/invoice` | `POST`: una fattura in PDF, prodotta da Crystallon quando è configurato (vedere [§7](#documenti-crystallon)) |
 | `/q/swagger-ui` | la documentazione dell'API (interattiva in dev e test, in sola lettura in produzione: né Authorize né Try it out) |
 | `/q/openapi` | il contratto OpenAPI (JSON o YAML) |
@@ -77,6 +77,7 @@ src/main/resources/
   application.properties        TUTTA la configurazione, commentata riga per riga
 src/main/java/io/gluonify/source/
   SourceConfig.java             la configurazione dell'applicazione (prefisso «source.»)
+  AnswerDeadline.java           un'unica scadenza per tutta la risposta di un altro servizio, corpo compreso
   notes/
     Note.java, NewNote.java     il modello (record) e il corpo di creazione (validato)
     NotesResource.java          ← IL MODELLO DI UNA RISORSA REST (da copiare)
@@ -102,7 +103,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 l'interfaccia Vue 3 (Vite + vitest), compilata da Quinoa
   src/auth.js                   accesso con Charm (codice di autorizzazione + PKCE) tramite il kit @gluonify/ui
   vendor/gluonify-ui/           copia inclusa del kit (gluonify-ui/scripts/sync-vendor.sh, mai modificata a mano)
-src/test/java/…                 150 test Java; src/main/webui/src/App.test.js: 40 test di interfaccia
+src/test/java/…                 162 test Java; src/main/webui/src/App.test.js: 40 test di interfaccia
 deploy/                         esempi: AppSpec, dominio, webhook Photon, database Gdown
 scripts/rename.py               rinomina il progetto
 ```
@@ -365,7 +366,7 @@ curl -s -X POST localhost:8080/api/documents/invoice -H "Authorization: Bearer $
 
 ### Chiamare un'altra applicazione
 
-La dichiari in `"uses"`: la piattaforma fornisce `GLUONIFY_SERVICE_<APP>_URL` **e apre la rete** verso di essa (senza `uses`, l'applicazione non la raggiunge). Non scriva mai l'indirizzo nel codice: legga la variabile (vedere `ping` in [`PlatformResource`](src/main/java/io/gluonify/source/platform/PlatformResource.java)).
+La dichiari in `"uses"`: la piattaforma fornisce `GLUONIFY_SERVICE_<APP>_URL` **e apre la rete** verso di essa (senza `uses`, l'applicazione non la raggiunge). Non scriva mai l'indirizzo nel codice: legga la variabile (vedere `ping` in [`PlatformResource`](src/main/java/io/gluonify/source/platform/PlatformResource.java)). La chiami con [`AnswerDeadline`](src/main/java/io/gluonify/source/AnswerDeadline.java), come `ping` e `GraphNoteStore`: la scadenza di una richiesta del JDK finisce con le intestazioni, un servizio che le invia e poi tace bloccherebbe il Suo thread per sempre; limiti anche la dimensione del corpo (`BodyHandlers.limiting`) e non restituisca mai al client il testo di un'eccezione.
 
 ### Siti statici e domini
 
@@ -375,7 +376,7 @@ La dichiari in `"uses"`: la piattaforma fornisce `GLUONIFY_SERVICE_<APP>_URL` **
 ## 8. Compilare
 
 ```bash
-./gradlew test                       # test Java (150)
+./gradlew test                       # test Java (162)
 ./gradlew build                    # JVM: build/quarkus-app/; compila anche l'interfaccia (Quinoa)
 ```
 
@@ -436,7 +437,7 @@ Aggiornare: stesso `PUT` (o nuovo build); le repliche vengono sostituite **una a
 ## 10. Testare
 
 ```bash
-./gradlew test                                 # 150 test Java
+./gradlew test                                 # 162 test Java
 cd src/main/webui && npm install && npm test   # 40 test di interfaccia
 ```
 
@@ -446,10 +447,11 @@ cd src/main/webui && npm install && npm test   # 40 test di interfaccia
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` è pubblico e vuoto senza client; gli indirizzi pubblici di Charm sono dedotti dall'emittente, mai dall'indirizzo interno `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 20 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` rispetto al realm: un avviso all'avvio se non corrispondono (solo variabili e parti di realm, nessun indirizzo), nessuno se corrispondono (maiuscole, barra finale, porta predefinita, indirizzo pubblico o interno), senza realm o senza sovrascrittura; un valore malformato avvisa senza eccezioni; la sovrascrittura vince sempre e nulla raggiunge un client |
 | `FileNoteStoreTest` | 6 | file nuovi mai rinominati, ordine, due repliche sulla stessa cartella, file illeggibili ignorati, identificatori mai percorsi |
-| `GraphNoteStoreTest` | 4 | contro un falso Gdown: percorso, autenticazione, istruzione **parametrizzata**, lettura delle righe, errore |
+| `GraphNoteStoreTest` | 9 | contro un falso Gdown: percorso, autenticazione, istruzione **parametrizzata**, lettura delle righe, errore, corpo che si blocca o troppo grande |
 | `NoteStoresTest` | 3 | scelta dell'archiviazione: `auto` dà `gdown` quando viene fornito `GLUONIFY_GDOWN_DATABASE`, `memory` altrimenti; un valore esplicito prevale |
 | `WebhookResourceTest` / `WebhookClosedTest` | 4 + 1 | chiave, conferma, **idempotenza**, rifiuti; chiuso senza chiave |
 | `PlatformResourceTest` | 4 | variabili della piattaforma lette, **nessun segreto restituito**, chiamata da servizio a servizio limitata ai servizi dichiarati |
+| `AnswerDeadlineTest` | 4 | la scadenza copre il corpo, la causa di un errore è conservata, una richiesta senza scadenza è rifiutata |
 | `ConformityTest` | 4 | le norme del builder, in locale |
 | `EventLedgerTest` | 4 | registri di idempotenza: un solo vincitore per evento (memoria, file con due repliche, vincolo di unicità del grafo, errore del grafo diverso da un duplicato propagato) |
 | `DocumentsResourceTest` | 13 | contro il **Crystallon simulato dell'SDK** (`GluonifyTestServices`): PDF restituito, percorso chiamato (`/v1/templates/by-name/Gluonify%20invoice/render`), **token dell'applicazione** (anche fuori da una richiesta), payload inviato, corrispondenza dei 422 / 502, validazione propria (400), ruoli, OpenAPI |
