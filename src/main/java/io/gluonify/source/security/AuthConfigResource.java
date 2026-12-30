@@ -20,7 +20,8 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag;
  * the UI then shows everything without a sign-in button.
  *
  * <p>Deployed for an organization, the issuer is the realm of that organization ({@code <charm>/realms/org-<org>}, subscriptions S6): its endpoints are the
- * realm's own ({@code /realms/org-<org>/protocol/openid-connect/auth|token|logout}); the platform realm keeps Charm's root endpoints.
+ * realm's own ({@code /realms/org-<org>/protocol/openid-connect/auth|token|logout}); the platform realm keeps Charm's root endpoints. Without a configured issuer
+ * (tokens are then checked against the one Charm announces), the endpoints come from {@code source.auth.charm-url} only: nothing is published when it is empty too.
  *
  * @author David CABILLIC
  */
@@ -40,10 +41,10 @@ public class AuthConfigResource {
 
     @Inject
     public AuthConfigResource(final SourceConfig config, @ConfigProperty(name = "quarkus.oidc.enabled", defaultValue = "true") final boolean oidcEnabled,
-            @ConfigProperty(name = "quarkus.oidc.token.issuer", defaultValue = "any") final String issuer) {
+            @ConfigProperty(name = "quarkus.oidc.token.issuer") final Optional<String> issuer) {
         this.config = config;
         this.oidcEnabled = oidcEnabled;
-        this.issuer = issuer;
+        this.issuer = issuer.orElse("");
     }
 
     @GET

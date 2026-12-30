@@ -51,6 +51,8 @@ class DeploySpecsTest {
             assertEquals(uses.size(), Set.copyOf(uses).size(), p + ": uses has duplicates");
             String store = spec.path("env").path("SOURCE_STORE").asString("memory");
             assertTrue(STORES.contains(store), p + ": SOURCE_STORE=" + store + " is not one of " + STORES);
+            assertTrue(spec.path("env").path("GLUONIFY_SOURCE_OIDC_ISSUER").isMissingNode(),
+                    p + ": no issuer (the platform injects it, else Charm announces it: another value refuses every token)");
         }
     }
 

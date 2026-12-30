@@ -104,7 +104,7 @@ src/main/java/io/gluonify/source/
 src/main/webui/                 l'interfaccia Vue 3 (Vite + vitest), compilata da Quinoa
   src/auth.js                   accesso con Charm (codice di autorizzazione + PKCE) tramite il kit @gluonify/ui
   vendor/gluonify-ui/           copia inclusa del kit (gluonify-ui/scripts/sync-vendor.sh, mai modificata a mano)
-src/test/java/…                 200 test Java; src/main/webui/src/App.test.js: 40 test di interfaccia
+src/test/java/…                 205 test Java; src/main/webui/src/App.test.js: 40 test di interfaccia
 deploy/                         esempi: AppSpec, dominio, webhook Photon, database Gdown
 scripts/rename.py               rinomina il progetto
 ```
@@ -171,10 +171,12 @@ Il servizio non **crea** mai token: ne **verifica** (modalità `quarkus.oidc.app
 | Controllo | Impostazione | Valore |
 |---|---|---|
 | Firma | chiavi di Charm, lette da `${GLUONIFY_SERVICE_CHARM_URL}/realms/gluonify` | `GLUONIFY_SERVICE_CHARM_URL` è fornita dalla piattaforma se l'applicazione è distribuita con `"uses": ["charm"]` |
-| Emittente (`iss`) | `quarkus.oidc.token.issuer` | `GLUONIFY_SOURCE_OIDC_ISSUER` = `https://id.<la Sua zona>/realms/gluonify` (stabile: non è l'indirizzo dell'istanza di Charm) |
+| Emittente (`iss`) | `quarkus.oidc.token.issuer` | `GLUONIFY_SOURCE_OIDC_ISSUER`, altrimenti `GLUONIFY_OIDC_ISSUER` (iniettata dalla piattaforma), altrimenti vuoto: l'emittente che Charm annuncia per il realm nel suo documento di discovery. Un token di un altro emittente, o senza emittente, è rifiutato (401) |
 | Audience (`aud`) | `quarkus.oidc.token.audience` | `GLUONIFY_SOURCE_OIDC_AUDIENCE`, per impostazione predefinita il nome del progetto (`gluonify-source`) |
 | Scadenza | automatica | token di breve durata |
 | Ruoli | claim `roles` | `source:read` (leggere), `source:write` (scrivere): vedere `@RolesAllowed`; il prefisso `gluonify:` è riservato alla piattaforma (Charm lo rifiuta per i ruoli di un’applicazione) |
+
+**L'emittente di norma non va impostato.** Se imposta `GLUONIFY_SOURCE_OIDC_ISSUER`, il valore deve essere esattamente l'emittente di Charm (per impostazione predefinita `https://charm.<la Sua zona>/realms/gluonify`, e `https://charm.<la Sua zona>/realms/org-<org>` per un'applicazione di un'organizzazione), mai `any`, che disattiva il controllo. L'emittente annunciato viene letto una sola volta, quando il servizio raggiunge Charm per la prima volta: riavvii il servizio quando cambia l'indirizzo pubblico di Charm, fino ad allora i nuovi token sono rifiutati.
 
 **Charm sul TLS interno della piattaforma**: quando l'indirizzo di servizio di Charm (`GLUONIFY_SERVICE_CHARM_URL`) è `https://`, il suo certificato è firmato dall'autorità interna del cluster, che il JDK non conosce. Niente da configurare: la piattaforma consegna quell'autorità a ogni istanza come file (`GLUONIFY_CA_FILE`), e l'SDK (`gluonify-plasma-quarkus` 0.7.5 o successiva, tramite `gluonify-plasma-quarkus-tls`) ne definisce la configurazione TLS `gluonify-root` e la assegna al tenant OIDC il cui `quarkus.oidc.auth-server-url` è l'indirizzo di servizio di Charm (`quarkus.oidc.tls.tls-configuration-name=gluonify-root`, a meno che non ne fissiate una vostra). Solo quel tenant si fida della radice interna; ogni altro server mantiene le autorità del JDK. Senza il file, o con Charm in `http://` semplice, nulla cambia (`InternalRootTrustTest`).
 
@@ -396,7 +398,7 @@ La dichiari in `"uses"`: la piattaforma fornisce `GLUONIFY_SERVICE_<APP>_URL` **
 ## 8. Compilare
 
 ```bash
-./gradlew test                       # test Java (200)
+./gradlew test                       # test Java (205)
 ./gradlew build                    # JVM: build/quarkus-app/; compila anche l'interfaccia (Quinoa)
 ```
 
@@ -457,7 +459,7 @@ Aggiornare: stesso `PUT` (o nuovo build); le repliche vengono sostituite **una a
 ## 10. Testare
 
 ```bash
-./gradlew test                                 # 200 test Java
+./gradlew test                                 # 205 test Java
 cd src/main/webui && npm install && npm test   # 40 test di interfaccia
 ```
 
@@ -466,6 +468,7 @@ cd src/main/webui && npm install && npm test   # 40 test di interfaccia
 | `NotesResourceTest` | 8 | 401 senza token, 403 senza il ruolo giusto, ciclo di vita completo, validazione 400, 500 (e non 404) se l'archiviazione non risponde, OpenAPI, salute, metriche |
 | `AuthConfigResourceTest` / `AuthConfigConfiguredTest` | 2 + 1 | `GET /api/auth-config` è pubblico e vuoto senza client; gli indirizzi pubblici di Charm sono dedotti dall'emittente, mai dall'indirizzo interno `GLUONIFY_SERVICE_CHARM_URL` |
 | `IssuerOverrideCheckTest` / `IssuerOverrideStartupTest` | 20 + 2 | `GLUONIFY_SOURCE_OIDC_ISSUER` rispetto al realm: un avviso all'avvio se non corrispondono (solo variabili e parti di realm, nessun indirizzo), nessuno se corrispondono (maiuscole, barra finale, porta predefinita, indirizzo pubblico o interno), senza realm o senza sovrascrittura; un valore malformato avvisa senza eccezioni; la sovrascrittura vince sempre e nulla raggiunge un client |
+| `TokenIssuerTest` / `TokenIssuerRealmTest` | 4 + 1 | l'applicazione si avvia senza variabile dell'emittente, token verificati davvero con un Charm locale: l'emittente annunciato è accettato (realm della piattaforma, realm di un'organizzazione), un altro emittente o nessuno è rifiutato (401) anche se ben firmato; l'interfaccia non riceve alcun indirizzo senza un indirizzo pubblico noto |
 | `FileNoteStoreTest` | 15 | file nuovi mai rinominati, ordine, due repliche sulla stessa cartella, file assenti o corrotti ignorati, un disco che non risponde è un errore, si attende che sparisca una nota eliminata su un altro nodo, identificatori mai percorsi |
 | `GraphNoteStoreTest` | 10 | contro un falso Gdown: percorso, autenticazione, istruzione **parametrizzata**, lettura delle righe, errore, corpo che si blocca o troppo grande, errore lungo troncato |
 | `NoteStoresTest` | 3 | scelta dell'archiviazione: `auto` dà `gdown` quando viene fornito `GLUONIFY_GDOWN_DATABASE`, `memory` altrimenti; un valore esplicito prevale |
@@ -506,7 +509,7 @@ Un test d'API si copia da `NotesResourceTest`; un test di archiviazione da `File
 | 500 a ogni chiamata con token, log `OIDC Server is not available` dopo `PKIX path building failed` | Charm è servito sul TLS interno e l'applicazione non si fida della radice del cluster: SDK precedente alla 0.7.5 (`gluonifySdkVersion`: `gluonify-plasma-quarkus-tls` non è nel classpath), oppure manca `GLUONIFY_CA_FILE` nell'istanza (§6) |
 | `/q/health/ready` risponde 503 con `notes storage` DOWN mentre Gdown funziona e `GLUONIFY_SERVICE_GDOWN_URL` inizia con `https://` | Gdown serve la sua API HTTP sul TLS interno e il client non si fida della radice del cluster: costruire ogni `HttpClient` che chiama un servizio della piattaforma con `GluonifyTls.httpClient(...)` dell'SDK (radici del sistema più `GLUONIFY_CA_FILE`), come `GraphNoteStore` e `PlatformResource`, mai con un semplice `HttpClient.newBuilder()` |
 | 403 | token valido ma senza il ruolo (`source:read` / `source:write`) |
-| Nessun pulsante *Accedi*, la pagina nomina `GLUONIFY_SOURCE_OIDC_CLIENT_ID` | manca l'identificativo del client, oppure l'indirizzo pubblico di Charm è sconosciuto (`GLUONIFY_SOURCE_OIDC_ISSUER` lasciato a `any` e nessun `GLUONIFY_SOURCE_CHARM_PUBLIC_URL`) |
+| Nessun pulsante *Accedi*, la pagina nomina `GLUONIFY_SOURCE_OIDC_CLIENT_ID` | manca l'identificativo del client, oppure l'indirizzo pubblico di Charm è sconosciuto (nessun `GLUONIFY_SOURCE_OIDC_ISSUER`, `GLUONIFY_OIDC_ISSUER` o `GLUONIFY_SOURCE_CHARM_PUBLIC_URL`) |
 | Charm rifiuta l'accesso (`redirect_uri`, `invalid_target`) | il reindirizzamento del client non è esattamente l'indirizzo dell'interfaccia (barra finale compresa), oppure le sue audience non contengono `gluonify-source` |
 | Accesso effettuato, ma 403 sulle note | l'account non ha `source:read` / `source:write` (assegnare i ruoli in Charm, poi uscire e accedere di nuovo: i ruoli sono letti all'accesso) |
 | L'applicazione non riceve traffico | `/q/health/ready` non risponde 200 (archiviazione irraggiungibile?): `GET /apps/<nome>` mostra le istanze pronte |

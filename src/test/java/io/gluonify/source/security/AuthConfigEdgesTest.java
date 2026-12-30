@@ -11,13 +11,14 @@ import org.junit.jupiter.api.Test;
 /** The sign-in configuration without the container: blank values, the issuer forms, trailing slashes. */
 class AuthConfigEdgesTest {
     private static AuthConfigResource.AuthConfig get(final Map<String, String> values, final String issuer) {
-        return new AuthConfigResource(TestConfig.of(values), true, issuer).get();
+        return new AuthConfigResource(TestConfig.of(values), true, Optional.ofNullable(issuer)).get();
     }
 
     @Test
     void aBlankClientIdOrAnUnknownCharmLeavesTheEndpointsOut() {
         assertEquals(null, get(Map.of("auth.client-id", "  ", "auth.charm-url", "https://charm.example"), "any").clientId());
         assertEquals(null, get(Map.of("auth.client-id", "source-ui"), "any").authorizationUrl(), "no Charm address and an issuer that is not a URL");
+        assertEquals(null, get(Map.of("auth.client-id", "source-ui"), null).authorizationUrl(), "no Charm address and no issuer");
     }
 
     @Test

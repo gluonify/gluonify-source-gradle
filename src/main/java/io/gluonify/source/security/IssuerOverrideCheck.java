@@ -26,7 +26,7 @@ import org.jboss.logging.Logger;
  * {@code <Charm's public or internal base>/realms/<realm>} (scheme and host compared in lower case, without default port nor trailing slash; with no known base,
  * only the realm part is compared), ONE warning is logged at startup. The override still wins (refusing to start is an open question of {@code plan.md}); the
  * message names the variables and the realm parts only, never a token, a key or a credential, and nothing of it reaches a client. The override {@code any}
- * disables the issuer check of Quarkus OIDC, so it refuses no token and is not reported.
+ * disables the issuer check of Quarkus OIDC, so it refuses no token and is not reported (never set it).
  *
  * @author David CABILLIC
  */
